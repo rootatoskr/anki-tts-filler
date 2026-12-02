@@ -301,7 +301,7 @@ PRESET = Preset(
         'audio_extra-4': 'extra-4',
         'audio_extra-5': 'extra-5',
     },
-    audio_target=['recognition'],
+    audio_target=['recognition', 'extra-1', 'extra-2', 'extra-3', 'extra-4', 'extra-5'],
     audio_native=['production'],
     pdf_fields=['recognition', 'production', 'note'],
 )
