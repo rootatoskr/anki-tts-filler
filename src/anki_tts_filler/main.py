@@ -36,7 +36,7 @@ import asyncio
 import sys
 import os
 
-from . import config, audio_build, draft, pdf_build, resync
+from . import config, audio_build, pdf_build, resync
 from .parser import split_cards, build_fields
 from .audio import cache_path, sound_tag, ffmpeg_available, sync_media
 from .note_cards import tts_text
@@ -47,16 +47,21 @@ from .resync import ResyncError
 from .config import SettingsError
 from .tts_cache import TtsError
 
-MODES = ('cards', 'audio', 'pdf', 'resync', 'draft')
+MODES = ('cards', 'audio', 'pdf', 'resync')
+# Прапорець режиму cards -> поле нотетайпу, яке отримує "+" і вимикає свій шаблон картки
+SKIP_FLAGS = {
+    '--skip-no2ua': 'skip-no2ua',
+    '--skip-ua2no': 'skip-ua2no',
+}
+SKIP_VALUE = '+'
 
 
 def usage():
     print('Використання:')
-    print('  anki cards [--tag <назва>]...')
+    print('  anki cards [--tag <назва>]... [--skip-no2ua | --skip-ua2no]')
     print("  anki audio '<query>'")
     print("  anki pdf '<query>'")
     print("  anki resync ['<query>']")
-    print('  anki draft')
     print()
     print('Приклади:')
     print('  anki cards --tag no_fargene kapittel_9')
@@ -77,6 +82,18 @@ def connect(url):
         print('Не вдалося підключитись до Anki (%s). Anki має бути відкритий з увімкненим аддоном AnkiConnect.' % url)
         sys.exit(1)
     return client
+
+
+# Прибирає ``--skip-*`` з аргументів: (решта аргументів, поля skip для всіх карток)
+def pop_skip_flags(rest):
+    remaining = []
+    skip_fields = []
+    for item in rest:
+        if item in SKIP_FLAGS:
+            skip_fields.append(SKIP_FLAGS[item])
+        else:
+            remaining.append(item)
+    return remaining, skip_fields
 
 
 def parse_cards_args(rest, mode):
@@ -170,6 +187,7 @@ def card_label(card, text_fields):
 
 
 def main_cards(rest):
+    rest, skip_fields = pop_skip_flags(rest)
     positional, cli_tags = parse_cards_args(rest, 'cards')
     reject_positional(positional, 'cards')
     preset = config.PRESET
@@ -215,6 +233,12 @@ def main_cards(rest):
     if not valid:
         print('Жодної валідної картки.')
         sys.exit(1)
+
+    # Значення з самої картки має пріоритет: прапорець заповнює лише порожнє поле
+    for _, card, _ in valid:
+        for name in skip_fields:
+            if not card.get(name):
+                card[name] = SKIP_VALUE
 
     if preset.cards:
         cache_dir = cache_path()
@@ -300,49 +324,6 @@ def main_audio(rest):
         sys.exit(1)
 
 
-def read_draft():
-    """The raw list from draft.txt."""
-    path = os.path.abspath(config.DRAFT_FILE)
-    if not os.path.isfile(path):
-        open(path, 'w').close()
-        print(f'Створено {path}. Список потрібно вставити і запустити скрипт повторно.')
-        sys.exit(0)
-
-    with open(path, encoding='utf-8') as handle:
-        raw = handle.read()
-    if not raw.strip():
-        print(f'{path} порожній. Список потрібно вставити і запустити скрипт повторно.')
-        sys.exit(0)
-    return raw
-
-
-def main_draft(rest):
-    if rest:
-        print('anki draft не приймає аргументів.')
-        sys.exit(1)
-    # Anki is not needed here: the mode only rewrites a text file, and field
-    # names are checked against the notetype on the cards run anyway
-    raw = read_draft()
-    cards, problems = draft.generate(raw)
-
-    lines = len([line for line in raw.splitlines() if line.strip()])
-    print(f'карток: {len(cards)} | рядків на вході: {lines}', file=sys.stderr)
-    for problem in problems:
-        print(f'увага: {problem}', file=sys.stderr)
-    if problems:
-        print('деякі рядки не розібрались – нічого не записано', file=sys.stderr)
-        sys.exit(1)
-
-    path = os.path.abspath(config.INPUT_FILE)
-    replaced = os.path.exists(path) and os.path.getsize(path) > 0
-    with open(path, 'w', encoding='utf-8') as handle:
-        handle.write(draft.format_cards(cards))
-    print(
-        f'{"перезаписано" if replaced else "записано"} в {path}',
-        file=sys.stderr,
-    )
-
-
 def main_resync(rest):
     query = rest[0] if rest else None
 
@@ -379,10 +360,8 @@ def main():
             main_audio(rest)
         elif mode == 'pdf':
             main_pdf(rest)
-        elif mode == 'resync':
-            main_resync(rest)
         else:
-            main_draft(rest)
+            main_resync(rest)
     except (SettingsError, AnkiConnectError, AudioError, PdfError, ResyncError, TtsError) as exc:
         print('помилка: %s' % exc, file=sys.stderr)
         return 1

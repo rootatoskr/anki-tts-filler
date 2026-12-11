@@ -3,8 +3,6 @@ import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
 
 INPUT_FILE = 'cards.txt'
-# Raw list for the draft mode: read from there, written into INPUT_FILE
-DRAFT_FILE = 'draft.txt'
 SETTINGS_FILE = 'settings.toml'
 
 # Name prefix of the generated mp3 files in the Anki media
